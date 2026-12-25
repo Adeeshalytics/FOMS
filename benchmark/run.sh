@@ -25,7 +25,8 @@ docker run -d --name "$db" --shm-size=1g -p 127.0.0.1:15432:5432 \
   -c shared_buffers=1GB -c shared_preload_libraries=auto_explain >/dev/null
 until sql -c 'select 1' >/dev/null 2>&1; do sleep 1; done
 
-FOMS_DB_URL=jdbc:postgresql://localhost:15432/foms java -Xms512m -Xmx512m -jar target/foms-0.1.0-SNAPSHOT.jar --server.port=18080 >"$work/app.log" 2>&1 &
+# Events are written to the outbox but not sent, so this measures the cost to a trade and needs no Kafka.
+FOMS_OUTBOX_PUBLISH=false FOMS_DB_URL=jdbc:postgresql://localhost:15432/foms java -Xms512m -Xmx512m -jar target/foms-0.1.0-SNAPSHOT.jar --server.port=18080 >"$work/app.log" 2>&1 &
 app=$!
 until curl -sf localhost:18080/actuator/health >/dev/null; do kill -0 "$app" || { cat "$work/app.log"; exit 1; }; sleep 1; done
 sql -q -v orders="$orders" <benchmark/seed.sql >/dev/null

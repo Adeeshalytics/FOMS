@@ -8,9 +8,18 @@ permissions:
 
 jobs:
   test:
+    name: test ${{ matrix.project }}
     # Ubuntu runners include Docker, which Testcontainers needs for the integration tests.
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: foms
+            directory: .
+          - project: settlement
+            directory: settlement-service
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -19,13 +28,24 @@ jobs:
           java-version: 21
           cache: maven
       - name: Build and test
-        run: ./mvnw -B -ntp clean verify
+        run: ./mvnw -B -ntp -f ${{ matrix.directory }} clean verify
       - name: Fail if any test was skipped
-        run: scripts/check-tests-ran.py
+        run: scripts/check-tests-ran.py ${{ matrix.directory }}
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: surefire-reports
-          path: target/surefire-reports
+          name: surefire-reports-${{ matrix.project }}
+          path: ${{ matrix.directory }}/target/surefire-reports
           if-no-files-found: ignore
+
+  end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start everything, trade, and reconcile both databases
+        run: scripts/end-to-end.sh
+      - name: Show logs
+        if: failure()
+        run: docker compose logs --tail 200
