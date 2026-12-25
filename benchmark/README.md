@@ -28,6 +28,18 @@ The busiest instrument has 430,695 orders, of which 4,361 are active. All three 
 - **Sweeps did not improve.** Each small sweep book has only 600 active orders, so finding them was never the slow part. A sweep of 250 saves 250 executions and 500 audit events and updates 251 orders.
 - **Statistics are still slow** because they count every order of the instrument, not only active ones.
 
+## Cost of the outbox
+
+Every fill now also saves an event for the settlement service. Publishing was switched off for this run, so it shows only what the trade itself pays.
+
+| Scenario | Without outbox | With outbox |
+|---|---|---|
+| Submit that rests, no match | 3.70 / 8.11 | 3.64 / 7.21 |
+| Submit that fills against one order | 4.62 / 8.57 | 4.67 / 7.78 |
+| Submit that sweeps 250 orders | 154.28 / 160.68 | 184.32 / 193.04 |
+
+One event is too small to measure; 250 add about 30 ms.
+
 ## Limits
 
 - Compare these numbers only with each other. They do not predict production latency.

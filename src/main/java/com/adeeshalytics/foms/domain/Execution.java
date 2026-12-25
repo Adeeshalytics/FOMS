@@ -3,6 +3,7 @@ package com.adeeshalytics.foms.domain;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 @Entity
@@ -19,7 +20,9 @@ public class Execution {
     protected Execution() { }
     public Execution(Order buyOrder, Order sellOrder, long quantity, BigDecimal executionPrice, Instant executedAt) {
         this.buyOrder = buyOrder; this.sellOrder = sellOrder; this.instrument = buyOrder.getInstrument();
-        this.quantity = quantity; this.executionPrice = executionPrice; this.executedAt = executedAt;
+        this.quantity = quantity; this.executionPrice = executionPrice;
+        // PostgreSQL stores microseconds. Dropping the rest here keeps the row and the event sent to Kafka identical.
+        this.executedAt = executedAt.truncatedTo(ChronoUnit.MICROS);
     }
     public UUID getId() { return id; }
     public Order getBuyOrder() { return buyOrder; }

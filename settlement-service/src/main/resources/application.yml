@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: foms-settlement
+  datasource:
+    url: ${SETTLEMENT_DB_URL:jdbc:postgresql://localhost:5433/settlement}
+    username: ${SETTLEMENT_DB_USERNAME:settlement}
+    password: ${SETTLEMENT_DB_PASSWORD:settlement}
+    hikari:
+      connection-timeout: 5000
+      data-source-properties:
+        # Seconds. Without it, a database host that vanishes would block the consumer forever.
+        socketTimeout: 30
+  kafka:
+    bootstrap-servers: ${FOMS_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: settlement
+      # A new consumer group must start with the oldest event, not only with new ones.
+      auto-offset-reset: earliest
+server:
+  port: 8081
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
