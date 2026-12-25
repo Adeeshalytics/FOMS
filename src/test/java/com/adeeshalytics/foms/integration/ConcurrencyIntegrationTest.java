@@ -103,6 +103,15 @@ class ConcurrencyIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void moreRequestsThanPooledConnectionsAllSucceed() throws Exception {
+        // 40 requests on 40 instruments share a pool of 10. This stalls if one request ever needs two connections.
+        List<Request> requests = new ArrayList<>();
+        for (int i = 0; i < 40; i++) { String symbol = newInstrument(); requests.add(() -> submit("burst", symbol, "BUY", 1, "1")); }
+
+        assertThat(statuses(race(requests))).containsOnly(201);
+    }
+
+    @Test
     void submitWaitsForAnUncommittedCrossingOrder() throws Exception {
         String symbol = newInstrument();
         var sell = whileUncommitted(() -> submitDirectly("buyer", symbol, OrderSide.BUY),
