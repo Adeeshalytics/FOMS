@@ -1,10 +1,8 @@
 package com.adeeshalytics.foms.service;
 
-import com.adeeshalytics.foms.domain.OrderStatus;
 import com.adeeshalytics.foms.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.util.List;
 
 @Service
 public class StatisticsService {
@@ -13,7 +11,7 @@ public class StatisticsService {
     @Transactional(readOnly = true) public Overview overview() { return new Overview(instruments.count(), orders.count(), executions.count()); }
     @Transactional(readOnly = true) public InstrumentStatistics forSymbol(String symbol) {
         var instrument = instruments.findBySymbol(symbol).orElseThrow(() -> new ResourceNotFoundException("instrument not found"));
-        long active = orders.countByInstrumentIdAndStatusIn(instrument.getId(), List.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED));
+        long active = orders.countActiveByInstrumentId(instrument.getId());
         return new InstrumentStatistics(instrument.getSymbol(), orders.countByInstrumentId(instrument.getId()), active, executions.countByInstrumentId(instrument.getId()));
     }
     public record Overview(long instrumentCount, long orderCount, long executionCount) { }
