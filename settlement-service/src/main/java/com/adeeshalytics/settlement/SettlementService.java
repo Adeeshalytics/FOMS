@@ -1,5 +1,6 @@
 package com.adeeshalytics.settlement;
 
+import org.slf4j.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -8,6 +9,7 @@ import java.sql.Timestamp;
 
 @Service
 class SettlementService {
+    private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
     private final JdbcTemplate db;
     SettlementService(JdbcTemplate db) { this.db = db; }
 
@@ -21,7 +23,10 @@ class SettlementService {
                 INSERT INTO settlements (execution_id, symbol, currency, buy_client_id, sell_client_id, quantity, price, executed_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (execution_id) DO NOTHING""",
                 event.executionId(), event.symbol(), event.currency(), event.buyClientId(), event.sellClientId(), event.quantity(), event.price(), Timestamp.from(event.executedAt()));
-        if (inserted == 0) return;
+        if (inserted == 0) {
+            log.info("Already settled, ignored: {}", event.executionId());
+            return;
+        }
 
         BigDecimal shares = BigDecimal.valueOf(event.quantity());
         BigDecimal cash = event.price().multiply(shares);
