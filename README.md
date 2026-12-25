@@ -68,6 +68,8 @@ Delivery is therefore at-least-once, and the settlement database records each ex
 
 After fixing the cause, send dead letters again with `scripts/replay-dead-letters.sh`. Compare every execution with every settlement and ledger entry with `scripts/reconcile.sh`.
 
+[Failure tests](failure-tests/README.md) kill the settlement service, the publisher, Kafka and the whole FOMS app ten times each while orders arrive. In all four, every execution was settled exactly once.
+
 ## Matching and lifecycle
 
 ```mermaid

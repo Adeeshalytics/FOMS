@@ -1,0 +1,10 @@
+Scenario consumer: settlement killed 10 times, seed 5
+Seconds from restart to new settlements: 8 6 7 9 7 7 7 7 7 9
+requests sent again: 0
+OK    orders confirmed by the API and stored exactly once: 85961
+OK    executions settled exactly once: 59789
+OK    ledger entries as expected: 239156
+OK    outbox is empty
+OK    no dead letters
+Messages published more than once: 0. Repeated deliveries ignored by settlement: 5384
+Result: PASS

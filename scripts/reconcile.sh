@@ -9,7 +9,10 @@ settlement() { docker compose exec -T settlement-postgres psql -qAtU settlement 
 
 deadline=$((SECONDS + ${1:-60}))
 executions=$(foms "select count(*) from executions")
-while [ "$(settlement "select count(*) from settlements")" -lt "$executions" ] && [ $SECONDS -lt $deadline ]; do sleep 1; done
+arrived() {
+  [ "$(settlement "select count(*) from settlements")" -ge "$executions" ] && [ "$(foms "select count(*) from outbox_events where published_at is null")" = 0 ]
+}
+until arrived || [ $SECONDS -ge $deadline ]; do sleep 1; done
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 foms "select e.id, i.symbol, i.currency, b.client_id, s.client_id, e.quantity, e.execution_price, extract(epoch from e.executed_at)

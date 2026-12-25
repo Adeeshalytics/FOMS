@@ -4,10 +4,12 @@ import org.apache.kafka.clients.consumer.*;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -21,6 +23,7 @@ import java.util.function.BooleanSupplier;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Sends real Kafka messages to the running service and looks only at what ends up in PostgreSQL and in the dead-letter topic. */
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(properties = "spring.datasource.hikari.connection-timeout=500") // short, so that an outage outlasts all normal retries
 class SettlementIntegrationTest {
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -55,13 +58,14 @@ class SettlementIntegrationTest {
     }
 
     @Test
-    void repeatedMessagesSettleOnce() throws Exception {
+    void repeatedMessagesSettleOnceAndAreLogged(CapturedOutput output) throws Exception {
         String repeated = UUID.randomUUID().toString(), last = UUID.randomUUID().toString();
         for (int i = 0; i < 5; i++) send(example(repeated));
         send(example(last)); // same key, so same partition: once this is settled, all repeats were handled
         await(() -> settled(last));
 
         assertThat(ledger(repeated)).hasSize(4);
+        assertThat(output.getOut().split("Already settled, ignored: " + repeated, -1)).as("log lines").hasSize(4 + 1);
         assertThat(deadLetters(repeated)).isEmpty();
     }
 

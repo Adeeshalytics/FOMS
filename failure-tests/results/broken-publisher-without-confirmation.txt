@@ -1,0 +1,31 @@
+Scenario kafka: kafka killed 4 times, seed 5, random kills
+Seconds from restart to new settlements: 17 17 17 17
+requests sent again: 0
+OK    orders confirmed by the API and stored exactly once: 84078
+FAIL  executions settled exactly once: < only in FOMS, > only in settlement
+3,4d2
+< 0000d11a-d186-4e19-935c-8816be599aeb|LOAD0|USD|trader-3|trader-7|1|100.00000000|1798185125.170476
+< 0000eac0-f191-4f2c-9b13-3ea2ad5ac13f|LOAD3|USD|trader-6|trader-7|1|101.00000000|1798185177.101442
+10,11d7
+< 00080fa8-4b81-4ed3-b7c0-b218980c3573|LOAD1|USD|trader-6|trader-2|2|100.00000000|1798185181.221816
+< 00084b81-2e7b-4a3c-9814-e83e8cdaf347|LOAD1|USD|trader-7|trader-5|3|99.00000000|1798185129.204186
+13,18d8
+< 0009c320-d1e7-401c-8a62-af4af5abce71|LOAD2|USD|trader-7|trader-2|2|100.00000000|1798185150.300531
+< 0009d827-ccbc-4b71-b7d4-821bc3a845ec|LOAD0|USD|trader-0|trader-4|2|100.00000000|1798185178.554794
+< 000d8ea0-0daa-4f96-8ceb-9db29cd3e333|LOAD3|USD|trader-0|trader-7|3|100.00000000|1798185119.913628
+FAIL  ledger entries as expected: < only in FOMS, > only in settlement
+9,16d8
+< 0000d11a-d186-4e19-935c-8816be599aeb|trader-3|CASH|USD|-100.00000000
+< 0000d11a-d186-4e19-935c-8816be599aeb|trader-3|SECURITY|LOAD0|1.00000000
+< 0000d11a-d186-4e19-935c-8816be599aeb|trader-7|CASH|USD|100.00000000
+< 0000d11a-d186-4e19-935c-8816be599aeb|trader-7|SECURITY|LOAD0|-1.00000000
+< 0000eac0-f191-4f2c-9b13-3ea2ad5ac13f|trader-6|CASH|USD|-101.00000000
+< 0000eac0-f191-4f2c-9b13-3ea2ad5ac13f|trader-6|SECURITY|LOAD3|1.00000000
+< 0000eac0-f191-4f2c-9b13-3ea2ad5ac13f|trader-7|CASH|USD|101.00000000
+< 0000eac0-f191-4f2c-9b13-3ea2ad5ac13f|trader-7|SECURITY|LOAD3|-1.00000000
+37,44d28
+OK    outbox is empty
+OK    no dead letters
+FAIL  29040 events never reached Kafka
+Messages published more than once: 0. Repeated deliveries ignored by settlement: 3587
+Result: FAIL
