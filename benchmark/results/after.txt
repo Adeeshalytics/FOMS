@@ -1,0 +1,32 @@
+Seed
+ orders  | active | busiest_orders | busiest_active 
+---------+--------+----------------+----------------
+ 2033000 |  53148 |         430695 |           4361
+(1 row)
+
+Index sizes on orders, after seeding
+         index          |  size   
+------------------------+---------
+ idx_orders_active_book | 6360 kB
+ idx_orders_instrument  | 13 MB
+ orders_pkey            | 78 MB
+ uk_orders_client_order | 125 MB
+(4 rows)
+
+Latency, one client over HTTP
+scenario                             p50 ms   p95 ms   p50 of each run
+submit: rests, no match                3.70     8.11   4.08 3.80 3.64 3.41 3.28
+submit: fills against one order        4.62     8.57   4.86 5.08 4.57 4.38 4.12
+submit: sweeps 250 orders            154.28   160.68   154.28 153.09 152.75 156.78 152.82
+read: order book                      19.63    21.39   19.32 19.67 19.75 19.64 19.63
+read: instrument statistics           92.88    94.72   93.64 93.51 93.02 91.94 90.48
+
+Matching query: last plan logged by auto_explain for a submit that fills against one order
+duration: 0.257 ms  plan:
+	Query Text: select o1_0.id,o1_0.accepted_at,o1_0.average_execution_price,o1_0.client_id,o1_0.client_order_id,o1_0.created_at,o1_0.filled_quantity,o1_0.instrument_id,o1_0.limit_price,o1_0.order_type,o1_0.original_quantity,o1_0.side,o1_0.status,o1_0.updated_at,o1_0.version from orders o1_0 where o1_0.instrument_id=$1 and o1_0.side='SELL' and o1_0.status in ('ACCEPTED','PARTIALLY_FILLED') and o1_0.limit_price<=$2 order by o1_0.limit_price,o1_0.accepted_at,o1_0.id fetch first 100 rows only
+	Query Parameters: $1 = '67f6274e-0ac0-bd89-2f9b-1ec09a2253fc', $2 = '105.00'
+	Limit  (cost=0.41..384.91 rows=100 width=132) (actual time=0.020..0.108 rows=100 loops=1)
+	  Buffers: shared hit=104
+	  ->  Index Scan using idx_orders_active_book on orders o1_0  (cost=0.41..20832.14 rows=5418 width=132) (actual time=0.020..0.101 rows=100 loops=1)
+	        Index Cond: ((instrument_id = '67f6274e-0ac0-bd89-2f9b-1ec09a2253fc'::uuid) AND ((side)::text = 'SELL'::text) AND (limit_price <= 105.00))
+	        Buffers: shared hit=104
