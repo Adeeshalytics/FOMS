@@ -5,27 +5,11 @@ import com.adeeshalytics.foms.repository.ExecutionRepository;
 import com.adeeshalytics.foms.service.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.data.domain.Pageable;
 import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
-@Testcontainers(disabledWithoutDocker = true)
-class OrderMatchingIntegrationTest {
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-    @DynamicPropertySource
-    static void databaseProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-    }
-
+class OrderMatchingIntegrationTest extends PostgresIntegrationTest {
     @Autowired private InstrumentService instruments;
     @Autowired private OrderService orders;
     @Autowired private ExecutionRepository executions;
@@ -33,13 +17,15 @@ class OrderMatchingIntegrationTest {
     @Test
     void persistsAPartialExecutionAndBothOrderStatesAtomically() {
         instruments.create("MATCH", "Matching Test", AssetType.EQUITY, "USD", new BigDecimal("0.01"));
-        var resting = orders.submit(new SubmitOrderCommand("seller", "ask-1", "MATCH", OrderSide.SELL, OrderType.LIMIT, 10, new BigDecimal("100.00"))).order();
-        var incoming = orders.submit(new SubmitOrderCommand("buyer", "bid-1", "MATCH", OrderSide.BUY, OrderType.LIMIT, 4, new BigDecimal("101.00"))).order();
+        var restingId = orders.submit(new SubmitOrderCommand("seller", "ask-1", "MATCH", OrderSide.SELL, OrderType.LIMIT, 10, new BigDecimal("100.00"))).order().getId();
+        var incomingId = orders.submit(new SubmitOrderCommand("buyer", "bid-1", "MATCH", OrderSide.BUY, OrderType.LIMIT, 4, new BigDecimal("101.00"))).order().getId();
 
-        assertThat(incoming.getStatus()).isEqualTo(OrderStatus.FILLED);
+        // Reload both: the object returned by the first submit is detached and never sees the later fill.
+        var resting = orders.find(restingId);
+        assertThat(orders.find(incomingId).getStatus()).isEqualTo(OrderStatus.FILLED);
         assertThat(resting.getStatus()).isEqualTo(OrderStatus.PARTIALLY_FILLED);
         assertThat(resting.remainingQuantity()).isEqualTo(6);
-        assertThat(executions.findAll()).singleElement().satisfies(execution -> {
+        assertThat(executions.findByBuyOrderIdOrSellOrderId(incomingId, restingId, Pageable.unpaged())).singleElement().satisfies(execution -> {
             assertThat(execution.getQuantity()).isEqualTo(4);
             assertThat(execution.getExecutionPrice()).isEqualByComparingTo("100.00");
         });
