@@ -16,6 +16,11 @@ spring:
       group-id: settlement
       # A new consumer group must start with the oldest event, not only with new ones.
       auto-offset-reset: earliest
+      properties:
+        # After a crash, Kafka hands the work over only when the old session expires. The default of 45 seconds
+        # stopped all settlement for that long; failure-tests measures this.
+        session.timeout.ms: 10000
+        heartbeat.interval.ms: 3000
 server:
   port: 8081
 management:
