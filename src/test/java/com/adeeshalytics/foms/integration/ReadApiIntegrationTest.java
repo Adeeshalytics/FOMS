@@ -4,6 +4,8 @@ import com.adeeshalytics.foms.domain.*;
 import com.adeeshalytics.foms.service.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +18,20 @@ class ReadApiIntegrationTest extends PostgresIntegrationTest {
     @Autowired private JdbcTemplate db;
     @Autowired private InstrumentService instruments;
     @Autowired private OrderService orders;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/orders", "/orders/{order}", "/orders/client/seller/{symbol}", "/orders/{order}/executions", "/executions", "/executions/{execution}"})
+    void readsIncludeTheInstrumentSymbol(String path) {
+        String symbol = newInstrument();
+        UUID sell = submit("seller", symbol, OrderSide.SELL, 5, "100");
+        UUID buy = submit("buyer", symbol, OrderSide.BUY, 5, "100");
+        String execution = db.queryForObject("select id::text from executions where buy_order_id = ?", String.class, buy);
+
+        var response = http.getForEntity("/api/v1" + path.replace("{order}", sell.toString()).replace("{symbol}", symbol).replace("{execution}", execution), JsonNode.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody().findValuesAsText("symbol")).contains(symbol);
+    }
 
     @Test
     void orderBookShowsRemainingQuantityPerPrice() {
