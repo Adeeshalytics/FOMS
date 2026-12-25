@@ -1,0 +1,12 @@
+diff --git a/settlement-service/src/main/java/com/adeeshalytics/settlement/SettlementService.java b/settlement-service/src/main/java/com/adeeshalytics/settlement/SettlementService.java
+index bb05864..2bc5255 100644
+--- a/settlement-service/src/main/java/com/adeeshalytics/settlement/SettlementService.java
++++ b/settlement-service/src/main/java/com/adeeshalytics/settlement/SettlementService.java
+@@ -25,7 +25,6 @@ class SettlementService {
+                 event.executionId(), event.symbol(), event.currency(), event.buyClientId(), event.sellClientId(), event.quantity(), event.price(), Timestamp.from(event.executedAt()));
+         if (inserted == 0) {
+             log.info("Already settled, ignored: {}", event.executionId());
+-            return;
+         }
+ 
+         BigDecimal shares = BigDecimal.valueOf(event.quantity());
