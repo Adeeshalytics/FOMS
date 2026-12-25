@@ -3,7 +3,6 @@ package com.adeeshalytics.foms.service;
 import com.adeeshalytics.foms.domain.*;
 import com.adeeshalytics.foms.repository.*;
 import org.springframework.stereotype.Service;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
@@ -14,12 +13,11 @@ public class OrderService {
     private final OrderRepository orders;
     private final ExecutionRepository executions;
     private final AuditEventRepository auditEvents;
-    private final ApplicationEventPublisher events;
     private final PriceTimeMatcher matcher = new PriceTimeMatcher();
 
     public OrderService(InstrumentRepository instruments, OrderRepository orders, ExecutionRepository executions,
-                        AuditEventRepository auditEvents, ApplicationEventPublisher events) {
-        this.instruments = instruments; this.orders = orders; this.executions = executions; this.auditEvents = auditEvents; this.events = events;
+                        AuditEventRepository auditEvents) {
+        this.instruments = instruments; this.orders = orders; this.executions = executions; this.auditEvents = auditEvents;
     }
 
     /**
@@ -48,7 +46,6 @@ public class OrderService {
             incoming.cancel();
             auditEvents.save(new AuditEvent(incoming, "CANCELLED", "{\"reason\":\"market IOC remainder\"}"));
         }
-        events.publishEvent(new OrderBookRefreshRequested(instrument.getId()));
         return incoming;
     }
 
@@ -89,7 +86,6 @@ public class OrderService {
         Order order = lockInstrumentThenLoad(orderId);
         order.cancel();
         auditEvents.save(new AuditEvent(order, "CANCELLED", "{}"));
-        events.publishEvent(new OrderBookRefreshRequested(order.getInstrument().getId()));
         return order;
     }
 
@@ -99,7 +95,6 @@ public class OrderService {
         order.amend(quantity, price, Instant.now());
         auditEvents.save(new AuditEvent(order, "AMENDED", "{}"));
         matchIncoming(order, order.getInstrument());
-        events.publishEvent(new OrderBookRefreshRequested(order.getInstrument().getId()));
         return order;
     }
 
