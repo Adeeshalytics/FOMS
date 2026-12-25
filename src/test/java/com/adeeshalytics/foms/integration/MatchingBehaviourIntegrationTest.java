@@ -3,6 +3,9 @@ package com.adeeshalytics.foms.integration;
 import com.adeeshalytics.foms.domain.*;
 import com.adeeshalytics.foms.repository.*;
 import com.adeeshalytics.foms.service.*;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -23,6 +26,7 @@ class MatchingBehaviourIntegrationTest extends PostgresIntegrationTest {
     @Autowired private OrderService orders;
     @Autowired private OrderRepository orderRepository;
     @Autowired private JdbcTemplate db;
+    @Autowired private EntityManagerFactory entityManagerFactory;
 
     @Test
     void agreesWithMatchingTheWholeBookInMemory() {
@@ -106,6 +110,32 @@ class MatchingBehaviourIntegrationTest extends PostgresIntegrationTest {
         orders.amend(id, 150, price(20_000));
 
         assertThat(fills(id).keySet()).isEqualTo(ids(asks));
+    }
+
+    @Test
+    void ordersWithTheSamePriceAndTimeFillInIdOrder() {
+        Instrument instrument = newInstrument();
+        for (int i = 0; i < 20; i++) orderRepository.save(resting(instrument, "maker", OrderSide.SELL, 1, price(10_000), START));
+        List<UUID> byId = db.queryForList("select id from orders where instrument_id = ? order by id", UUID.class, instrument.getId());
+
+        UUID id = submit(instrument, OrderSide.BUY, OrderType.LIMIT, 5, price(10_000));
+
+        assertThat(fills(id).keySet()).isEqualTo(Set.copyOf(byId.subList(0, 5)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"99.00, 0", "100.05, 5", "200.00, 100"}) // limit price, resting orders loaded
+    void loadsOnlyMatchableOrdersInBatches(BigDecimal limit, int loaded) {
+        Instrument instrument = newInstrument();
+        List<Order> book = asks(instrument, 250);
+        for (int i = 0; i < 250; i++) book.add(resting(instrument, "maker", OrderSide.BUY, 1, price(5_000 - i), START));
+        orderRepository.saveAll(book);
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        try {
+            submit(instrument, OrderSide.BUY, OrderType.LIMIT, 5, limit);
+            assertThat(statistics.getEntityStatistics(Order.class.getName()).getLoadCount()).isEqualTo(loaded);
+        } finally { statistics.setStatisticsEnabled(false); statistics.clear(); }
     }
 
     /** Asks of quantity 1 in priority order: each is one cent worse than the one before. */
