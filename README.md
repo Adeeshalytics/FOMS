@@ -70,6 +70,10 @@ After fixing the cause, send dead letters again with `scripts/replay-dead-letter
 
 [Failure tests](failure-tests/README.md) kill the settlement service, the publisher, Kafka and the whole FOMS app ten times each while orders arrive. In all four, every execution was settled exactly once.
 
+## AWS
+
+[infra](infra/README.md) contains Terraform for a short demo on ECS Fargate and RDS, with a budget alert. It costs about $3.50 a day until it is destroyed.
+
 ## Matching and lifecycle
 
 ```mermaid

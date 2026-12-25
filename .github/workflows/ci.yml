@@ -49,3 +49,25 @@ jobs:
       - name: Show logs
         if: failure()
         run: docker compose logs --tail 200
+
+  aws:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+      - name: Check Terraform without an AWS account
+        run: |
+          terraform fmt -check -recursive infra
+          for part in foundation system; do
+            terraform -chdir=infra/$part init -input=false
+            terraform -chdir=infra/$part validate
+          done
+          terraform -chdir=infra/system test
+      - name: Build both images for ARM, as infra/push-images.sh does
+        run: |
+          docker buildx build --platform linux/arm64 -t foms-arm .
+          docker buildx build --platform linux/arm64 -t settlement-arm settlement-service
+          test "$(docker image inspect -f '{{.Architecture}}' foms-arm settlement-arm | sort -u)" = arm64
