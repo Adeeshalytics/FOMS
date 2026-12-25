@@ -56,6 +56,21 @@ class ReadApiIntegrationTest extends PostgresIntegrationTest {
         assertThat(book(symbol).get("bids")).isEmpty();
     }
 
+    @Test
+    void statisticsCountAllAndActiveOrders() {
+        String symbol = newInstrument();
+        submit("a", symbol, OrderSide.SELL, 5, "100");
+        submit("b", symbol, OrderSide.BUY, 5, "100"); // fills a
+        submit("c", symbol, OrderSide.SELL, 5, "100");
+        submit("d", symbol, OrderSide.BUY, 2, "100"); // partly fills c
+        submit("e", symbol, OrderSide.BUY, 1, "90");
+
+        JsonNode statistics = http.getForObject("/api/v1/statistics/instruments/" + symbol, JsonNode.class);
+        assertThat(statistics.get("orderCount").asInt()).isEqualTo(5);
+        assertThat(statistics.get("activeOrderCount").asInt()).isEqualTo(2);
+        assertThat(statistics.get("executionCount").asInt()).isEqualTo(2);
+    }
+
     private JsonNode book(String symbol) { return http.getForObject("/api/v1/order-books/" + symbol, JsonNode.class); }
 
     private String newInstrument() {

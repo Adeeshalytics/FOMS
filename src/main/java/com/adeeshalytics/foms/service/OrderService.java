@@ -4,11 +4,15 @@ import com.adeeshalytics.foms.domain.*;
 import com.adeeshalytics.foms.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
 @Service
 public class OrderService {
+    /** limit_price is NUMERIC(20, 8), so every price is below 10^12. */
+    private static final BigDecimal ABOVE_ANY_PRICE = BigDecimal.TEN.pow(12);
+
     private final InstrumentRepository instruments;
     private final OrderRepository orders;
     private final ExecutionRepository executions;
@@ -58,18 +62,38 @@ public class OrderService {
                     || (order.getLimitPrice() != null && command.limitPrice() != null && order.getLimitPrice().compareTo(command.limitPrice()) == 0));
     }
 
+    /**
+     * Matches one batch of the best resting orders at a time. Filled orders are no longer active, so the same query
+     * returns the next best ones; the instrument lock keeps other requests from changing the book in between.
+     * A batch that was not used up means the incoming order is filled or reached its own client's order, so stop.
+     */
     private void matchIncoming(Order incoming, Instrument instrument) {
-        List<Order> resting = orders.findActiveByInstrumentId(instrument.getId(), List.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED));
-        for (MatchCandidate match : matcher.match(incoming, resting)) {
-            Order passive = match.restingOrder();
-            incoming.applyFill(match.quantity(), match.executionPrice());
-            passive.applyFill(match.quantity(), match.executionPrice());
-            Order buy = incoming.getSide() == OrderSide.BUY ? incoming : passive;
-            Order sell = incoming.getSide() == OrderSide.SELL ? incoming : passive;
-            executions.save(new Execution(buy, sell, match.quantity(), match.executionPrice(), Instant.now()));
-            auditEvents.save(new AuditEvent(incoming, incoming.getStatus() == OrderStatus.FILLED ? "FILLED" : "PARTIALLY_FILLED", "{}"));
-            auditEvents.save(new AuditEvent(passive, passive.getStatus() == OrderStatus.FILLED ? "FILLED" : "PARTIALLY_FILLED", "{}"));
-        }
+        List<Order> batch;
+        List<MatchCandidate> matches;
+        do {
+            batch = bestOpposite(incoming, instrument);
+            matches = matcher.match(incoming, batch);
+            for (MatchCandidate match : matches) execute(incoming, match);
+        } while (incoming.remainingQuantity() > 0 && batch.size() == OrderRepository.MATCH_BATCH_SIZE && matches.size() == batch.size());
+    }
+
+    /** A market order has no limit, so it uses a bound that every valid price satisfies. */
+    private List<Order> bestOpposite(Order incoming, Instrument instrument) {
+        boolean market = incoming.getOrderType() == OrderType.MARKET;
+        return incoming.getSide() == OrderSide.BUY
+                ? orders.findBestAsks(instrument.getId(), market ? ABOVE_ANY_PRICE : incoming.getLimitPrice())
+                : orders.findBestBids(instrument.getId(), market ? BigDecimal.ZERO : incoming.getLimitPrice());
+    }
+
+    private void execute(Order incoming, MatchCandidate match) {
+        Order passive = match.restingOrder();
+        incoming.applyFill(match.quantity(), match.executionPrice());
+        passive.applyFill(match.quantity(), match.executionPrice());
+        Order buy = incoming.getSide() == OrderSide.BUY ? incoming : passive;
+        Order sell = incoming.getSide() == OrderSide.SELL ? incoming : passive;
+        executions.save(new Execution(buy, sell, match.quantity(), match.executionPrice(), Instant.now()));
+        auditEvents.save(new AuditEvent(incoming, incoming.getStatus() == OrderStatus.FILLED ? "FILLED" : "PARTIALLY_FILLED", "{}"));
+        auditEvents.save(new AuditEvent(passive, passive.getStatus() == OrderStatus.FILLED ? "FILLED" : "PARTIALLY_FILLED", "{}"));
     }
 
     @Transactional(readOnly = true)

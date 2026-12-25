@@ -29,7 +29,7 @@ flowchart LR
   F[Flyway] --> P
 ```
 
-PostgreSQL is the only source of truth; the application keeps no order state in memory. Each submission reads the instrument's active orders, and one transaction saves the order changes, executions and audit events together. Order-book views are built from committed orders on every read.
+PostgreSQL is the only source of truth; the application keeps no order state in memory. Each submission reads only the resting orders it could match, best price first and then oldest, 100 at a time. One transaction saves the order changes, executions and audit events together. Order-book views are built from committed orders on every read.
 
 ## Concurrency
 
@@ -60,7 +60,7 @@ stateDiagram-v2
   PARTIALLY_FILLED --> CANCELLED
 ```
 
-For a buy, the lowest ask wins; for a sell, the highest bid wins. Equal prices use the earliest acceptance time. A crossing incoming order can execute against several resting orders. Example: a buy for 6 meets asks of 3 @ 99.00 then 5 @ 100.00, producing fills of 3 @ 99.00 and 3 @ 100.00. Quantity is integral and monetary values are `BigDecimal`; floating-point financial values are not used.
+For a buy, the lowest ask wins; for a sell, the highest bid wins. Equal prices use the earliest acceptance time, and equal times use the order ID so that results are repeatable. A crossing incoming order can execute against several resting orders. Example: a buy for 6 meets asks of 3 @ 99.00 then 5 @ 100.00, producing fills of 3 @ 99.00 and 3 @ 100.00. Quantity is integral and monetary values are `BigDecimal`; floating-point financial values are not used.
 
 An amendment resets the accepted timestamp, deliberately losing queue priority. The amended order is matched immediately, so an amendment to a crossing price can execute at once.
 
@@ -115,13 +115,19 @@ scripts/check-tests-ran.py
 | Unit | Order lifecycle, price/time priority, self-trade prevention, order-book aggregation, API validation |
 | `ConcurrencyIntegrationTest` | Crossing orders, competing takers, duplicate submissions, amend and cancel racing a fill, lock timeout, connection-pool bursts |
 | `MultipleInstancesIntegrationTest` | Crossing orders sent to two application instances sharing one database |
+| `MatchingBehaviourIntegrationTest` | Books larger than one fetch: agreement with matching in memory, self-trade stop, market orders, amendments |
 | `OrderMatchingIntegrationTest`, `ReadApiIntegrationTest` | Persisted partial fills, read endpoints, order-book views |
 
 GitHub Actions runs all of them on every push.
+
+## Performance
+
+With 2 million orders, a submit that rests on the busiest instrument went from 28.0 ms to 3.7 ms (p50) when matching stopped loading the whole book. [benchmark/README.md](benchmark/README.md) has the method, full results, what did not improve, and the command to rerun it.
 
 ## Limitations and next work
 
 - No user authentication or authorization; `clientId` is a simulation field, not a security identity.
 - No real-market connectivity, high availability, risk controls, trading calendar, settlement, or regulatory controls.
-- Matching and order-book reads load every active order for the instrument, and orders for one instrument are processed one at a time. Neither has been benchmarked, so no performance claims are made.
+- Order-book reads load every active order for the instrument, and `GET /api/v1/orders` sorts all orders by creation time without an index.
+- Orders for one instrument are processed one at a time. Throughput and latency under contention have not been measured.
 - Resubmitting an order after it was amended returns `409`, because the replay check compares against the amended quantity and price.

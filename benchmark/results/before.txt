@@ -1,0 +1,40 @@
+Seed
+ orders  | active | busiest_orders | busiest_active 
+---------+--------+----------------+----------------
+ 2033000 |  53148 |         430695 |           4361
+(1 row)
+
+Index sizes on orders, after seeding
+               index               |  size  
+-----------------------------------+--------
+ idx_orders_client_order           | 125 MB
+ idx_orders_instrument_status_time | 203 MB
+ orders_pkey                       | 78 MB
+ uk_orders_client_order            | 125 MB
+(4 rows)
+
+Latency, one client over HTTP
+scenario                             p50 ms   p95 ms   p50 of each run
+submit: rests, no match               27.95    31.02   27.53 27.57 28.13 28.20 28.07
+submit: fills against one order       29.64    31.58   29.91 29.89 29.51 29.49 29.37
+submit: sweeps 250 orders            155.07   159.64   157.18 154.78 154.17 153.34 155.07
+read: order book                      23.79    25.59   23.52 23.50 23.81 24.01 24.07
+read: instrument statistics          114.98   118.57   115.62 114.74 114.15 115.24 115.92
+
+Matching query: last plan logged by auto_explain for a submit that fills against one order
+duration: 13.937 ms  plan:
+	Query Text: select o1_0.id,o1_0.accepted_at,o1_0.average_execution_price,o1_0.client_id,o1_0.client_order_id,o1_0.created_at,o1_0.filled_quantity,o1_0.instrument_id,i1_0.id,i1_0.active,i1_0.asset_type,i1_0.created_at,i1_0.currency,i1_0.name,i1_0.symbol,i1_0.tick_size,i1_0.updated_at,i1_0.version,o1_0.limit_price,o1_0.order_type,o1_0.original_quantity,o1_0.side,o1_0.status,o1_0.updated_at,o1_0.version from orders o1_0 join instruments i1_0 on i1_0.id=o1_0.instrument_id where i1_0.id=$1 and o1_0.status in ($2,$3)
+	Query Parameters: $1 = '67f6274e-0ac0-bd89-2f9b-1ec09a2253fc', $2 = 'ACCEPTED', $3 = 'PARTIALLY_FILLED'
+	Nested Loop  (cost=768.55..28221.23 rows=12434 width=220) (actual time=1.150..7.074 rows=5055 loops=1)
+	  Buffers: shared hit=4278
+	  ->  Seq Scan on instruments i1_0  (cost=0.00..4.94 rows=1 width=88) (actual time=0.003..0.013 rows=1 loops=1)
+	        Filter: (id = '67f6274e-0ac0-bd89-2f9b-1ec09a2253fc'::uuid)
+	        Rows Removed by Filter: 154
+	        Buffers: shared hit=3
+	  ->  Bitmap Heap Scan on orders o1_0  (cost=768.55..28091.96 rows=12434 width=132) (actual time=1.142..5.849 rows=5055 loops=1)
+	        Recheck Cond: ((instrument_id = '67f6274e-0ac0-bd89-2f9b-1ec09a2253fc'::uuid) AND ((status)::text = ANY ('{ACCEPTED,PARTIALLY_FILLED}'::text[])))
+	        Heap Blocks: exact=4183
+	        Buffers: shared hit=4275
+	        ->  Bitmap Index Scan on idx_orders_instrument_status_time  (cost=0.00..765.45 rows=12434 width=0) (actual time=0.695..0.696 rows=5789 loops=1)
+	              Index Cond: ((instrument_id = '67f6274e-0ac0-bd89-2f9b-1ec09a2253fc'::uuid) AND ((status)::text = ANY ('{ACCEPTED,PARTIALLY_FILLED}'::text[])))
+	              Buffers: shared hit=92
