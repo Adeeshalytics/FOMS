@@ -1,0 +1,10 @@
+Scenario publisher: publisher killed 10 times, seed 5, aimed kills
+Seconds from restart to new settlements: 16 13 13 12 12 12 11 12 12 11
+requests sent again: 0
+OK    orders confirmed by the API and stored exactly once: 151679
+OK    executions settled exactly once: 105434
+OK    ledger entries as expected: 421736
+OK    outbox is empty
+OK    no dead letters
+Messages published more than once: 485. Repeated deliveries ignored by settlement: 485
+Result: PASS

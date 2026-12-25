@@ -1,0 +1,20 @@
+Scenario consumer: settlement killed 4 times, seed 5, random kills
+Seconds from restart to new settlements: 10 9 10 8
+requests sent again: 0
+OK    orders confirmed by the API and stored exactly once: 25900
+OK    executions settled exactly once: 17964
+FAIL  ledger entries as expected: < only in FOMS, > only in settlement
+29a30
+> 002e34d7-4b10-484c-9036-6c314609693f|trader-4|CASH|USD|100.00000000
+30a32,33
+> 002e34d7-4b10-484c-9036-6c314609693f|trader-4|SECURITY|LOAD2|-1.00000000
+> 002e34d7-4b10-484c-9036-6c314609693f|trader-6|CASH|USD|-100.00000000
+32a36
+> 002e34d7-4b10-484c-9036-6c314609693f|trader-6|SECURITY|LOAD2|1.00000000
+53a58
+> 003a28fb-8207-4f0d-8604-bba80d12dd55|trader-2|CASH|USD|-202.00000000
+54a60,61
+OK    outbox is empty
+OK    no dead letters
+Messages published more than once: 0. Repeated deliveries ignored by settlement: 1674
+Result: FAIL

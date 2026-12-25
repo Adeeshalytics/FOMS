@@ -1,0 +1,10 @@
+Scenario app: foms killed 10 times, seed 5
+Seconds from restart to new settlements: 8 7 8 7 7 7 6 6 7 7
+requests sent again: 3293
+OK    orders confirmed by the API and stored exactly once: 7851
+OK    executions settled exactly once: 5487
+OK    ledger entries as expected: 21948
+OK    outbox is empty
+OK    no dead letters
+Messages published more than once: 0. Repeated deliveries ignored by settlement: 0
+Result: INCONCLUSIVE, no kill caused a repeated delivery
