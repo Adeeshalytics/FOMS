@@ -25,8 +25,12 @@ flowchart LR
   A --> S[Order service]
   S --> L[Lock instrument row in PostgreSQL]
   L --> M[Price-time matcher]
-  M --> P[(PostgreSQL: orders, executions, audit)]
+  M --> P[(PostgreSQL: orders, executions, audit, outbox)]
   F[Flyway] --> P
+  P --> O[Outbox publisher] --> K[[Kafka: executions]]
+  K --> T[Settlement service]
+  T --> D[(Settlement PostgreSQL: settlements, ledger)]
+  T -->|messages it cannot process| X[[Kafka: executions.DLT]]
 ```
 
 PostgreSQL is the only source of truth; the application keeps no order state in memory. Each submission reads only the resting orders it could match, best price first and then oldest, 100 at a time. One transaction saves the order changes, executions and audit events together. Order-book views are built from committed orders on every read.
@@ -45,6 +49,24 @@ Submit, amend and cancel first lock the instrument's row (`SELECT ... FOR NO KEY
 | `409 INVALID_STATE` | The request conflicts with current state, such as a reused client order ID or cancelling a filled order |
 | `409 CONCURRENT_MODIFICATION` | Another request changed the same resource first; reload it before trying again |
 | `503 BUSY` | The lock wait timed out and nothing was saved; send the same request again after `Retry-After` seconds |
+
+## Events and settlement
+
+Each execution is settled by a separate service in [settlement-service](settlement-service), which has its own database.
+
+1. The transaction that saves an execution also saves an event in `outbox_events`. A rollback removes both.
+2. A publisher reads unpublished events every 200 ms, sends them to Kafka, and marks them published only after Kafka has confirmed the whole batch. If anything fails, the batch is sent again. Trading continues while Kafka is down.
+3. The settlement service saves one settlement and four ledger entries (shares and cash, for buyer and seller) in one transaction. The execution ID is the primary key, so a repeated event changes nothing.
+
+Delivery is therefore at-least-once, and the settlement database records each execution once. The message format is fixed by [contracts/execution-event.json](contracts/execution-event.json), which both services test against.
+
+| Problem in the settlement service | What happens |
+|---|---|
+| Message is unreadable or invalid | Goes to `executions.DLT` at once |
+| Database is unreachable | Retried until it is back; nothing goes to `executions.DLT` |
+| Any other error | Retried after 1, 2 and 4 seconds, then goes to `executions.DLT` |
+
+After fixing the cause, send dead letters again with `scripts/replay-dead-letters.sh`. Compare every execution with every settlement and ledger entry with `scripts/reconcile.sh`.
 
 ## Matching and lifecycle
 
@@ -72,13 +94,23 @@ The fastest route is Docker:
 docker compose up --build
 ```
 
-Then use [Swagger UI](http://localhost:8080/swagger-ui.html), [OpenAPI JSON](http://localhost:8080/api-docs), or [health](http://localhost:8080/actuator/health).
+This starts both services, their databases and Kafka. Then use [Swagger UI](http://localhost:8080/swagger-ui.html), [OpenAPI JSON](http://localhost:8080/api-docs), or [health](http://localhost:8080/actuator/health).
 
-To run without Docker, provide a PostgreSQL 16+ database and set `FOMS_DB_URL`, `FOMS_DB_USERNAME` and `FOMS_DB_PASSWORD`; then use JDK 21 and Maven:
+To run the services outside Docker, start only what they depend on, then use JDK 21 and Maven. The defaults match these containers:
+
+```bash
+docker compose up -d --wait postgres settlement-postgres kafka
+```
 
 ```bash
 ./mvnw spring-boot:run
 ```
+
+```bash
+./mvnw -f settlement-service spring-boot:run
+```
+
+Use `FOMS_DB_URL`, `FOMS_DB_USERNAME`, `FOMS_DB_PASSWORD` and `FOMS_KAFKA_BOOTSTRAP_SERVERS` for other servers, and `SETTLEMENT_DB_URL`, `SETTLEMENT_DB_USERNAME` and `SETTLEMENT_DB_PASSWORD` for the settlement database.
 
 The Compose credentials are development-only defaults. Do not put production secrets in the repository or an `.env` file.
 
@@ -98,16 +130,26 @@ Additional read endpoints include `GET /api/v1/executions`, `GET /api/v1/orders/
 
 ## Tests
 
-The tests need JDK 21 and a running Docker, because the integration tests start a real PostgreSQL with Testcontainers. Without Docker the build fails; it does not skip them.
+The tests need JDK 21 and a running Docker, because the integration tests start a real PostgreSQL and Kafka with Testcontainers. Without Docker the build fails; it does not skip them.
 
 ```bash
 ./mvnw clean verify
 ```
 
+```bash
+./mvnw -f settlement-service clean verify
+```
+
 Maven still succeeds if a test is disabled, so CI also runs this check, which fails if any test was skipped or an integration test class did not run:
 
 ```bash
-scripts/check-tests-ran.py
+scripts/check-tests-ran.py . && scripts/check-tests-ran.py settlement-service
+```
+
+This starts the whole system, trades over HTTP and reconciles both databases:
+
+```bash
+scripts/end-to-end.sh
 ```
 
 | Tests | What they cover |
@@ -116,9 +158,11 @@ scripts/check-tests-ran.py
 | `ConcurrencyIntegrationTest` | Crossing orders, competing takers, duplicate submissions, amend and cancel racing a fill, lock timeout, connection-pool bursts |
 | `MultipleInstancesIntegrationTest` | Crossing orders sent to two application instances sharing one database |
 | `MatchingBehaviourIntegrationTest` | Books larger than one fetch: agreement with matching in memory, self-trade stop, market orders, amendments |
+| `OutboxIntegrationTest`, `OutboxPublisherIntegrationTest` | Event saved with its trade, rollback, existing executions, Kafka outage |
+| `SettlementIntegrationTest` | Ledger entries, repeated messages, invalid messages, retries, database outage |
 | `OrderMatchingIntegrationTest`, `ReadApiIntegrationTest` | Persisted partial fills, read endpoints, order-book views |
 
-GitHub Actions runs all of them on every push.
+GitHub Actions runs all of them, and the end-to-end script, on every push.
 
 ## Performance
 
@@ -127,7 +171,10 @@ With 2 million orders, a submit that rests on the busiest instrument went from 2
 ## Limitations and next work
 
 - No user authentication or authorization; `clientId` is a simulation field, not a security identity.
-- No real-market connectivity, high availability, risk controls, trading calendar, settlement, or regulatory controls.
+- No real-market connectivity, high availability, risk controls, trading calendar, or regulatory controls.
 - Order-book reads load every active order for the instrument, and `GET /api/v1/orders` sorts all orders by creation time without an index.
 - Orders for one instrument are processed one at a time. Throughput and latency under contention have not been measured.
 - Resubmitting an order after it was amended returns `409`, because the replay check compares against the amended quantity and price.
+- "Settled" means recorded in the ledger. There is no T+1 date, netting or payment.
+- Kafka runs as one broker with one copy of each message, kept for 7 days by default. Events lost that way can be sent again by clearing `published_at` in `outbox_events`.
+- Published outbox rows are never deleted, so the table keeps growing.
