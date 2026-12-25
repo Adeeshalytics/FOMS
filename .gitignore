@@ -8,3 +8,4 @@ target/
 *.log
 *.pid
 coverage/
+failure-tests/last-run.log

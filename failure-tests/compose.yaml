@@ -1,0 +1,21 @@
+# Added to the main compose.yaml by failure-tests/run.sh.
+services:
+  foms:
+    environment:
+      FOMS_OUTBOX_PUBLISH: ${FOMS_OUTBOX_PUBLISH:-true}
+  # Only publishes. It has no published port, so all trading goes through foms.
+  publisher:
+    build: .
+    environment:
+      FOMS_DB_URL: jdbc:postgresql://postgres:5432/foms
+      FOMS_DB_USERNAME: foms
+      FOMS_DB_PASSWORD: foms
+      FOMS_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+    depends_on:
+      foms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
