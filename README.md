@@ -1,5 +1,7 @@
 # Financial Market Order Management System (FOMS)
 
+[![CI](https://github.com/Adeeshalytics/FOMS/actions/workflows/ci.yml/badge.svg)](https://github.com/Adeeshalytics/FOMS/actions/workflows/ci.yml)
+
 FOMS is a Java 21 / Spring Boot simulated exchange for portfolio and learning use. It never connects to a real venue, does not authenticate traders, and must not be used to trade real assets or money.
 
 ## Implemented scope
@@ -9,7 +11,7 @@ FOMS is a Java 21 / Spring Boot simulated exchange for portfolio and learning us
 - Deterministic, price-time matching with partial fills at the resting order's price
 - Market orders are **IOC**: available liquidity is consumed and the remainder is cancelled
 - Self-trade prevention stops matching at the first same-client order; it does not bypass that order to take later liquidity
-- Per-instrument in-process serialization and optimistic entity versions
+- One order change at a time per instrument, using a PostgreSQL row lock; optimistic versions as a second line of defence
 - Idempotent submission on `(clientId, clientOrderId)`: the same details replay the existing order (`200`); changed details return `409`
 - Versioned REST API for instruments and orders, OpenAPI UI, health endpoint, validation/error DTOs, pagination
 
@@ -21,13 +23,28 @@ The API exposes instruments, order management, executions, audit history, order-
 flowchart LR
   C[REST client] --> A[Spring MVC / DTO validation]
   A --> S[Order service]
-  S --> L[Per-instrument lock]
+  S --> L[Lock instrument row in PostgreSQL]
   L --> M[Price-time matcher]
   M --> P[(PostgreSQL: orders, executions, audit)]
   F[Flyway] --> P
 ```
 
-The service reads active persisted orders during each submission, so PostgreSQL is the durable source of truth rather than an unpersisted in-memory order book. A transaction persists order state changes, executions and audit events together. In-process locks make this safe only for one application instance; they provide no cross-instance coordination.
+PostgreSQL is the only source of truth; the application keeps no order state in memory. Each submission reads the instrument's active orders, and one transaction saves the order changes, executions and audit events together. Order-book views are built from committed orders on every read.
+
+## Concurrency
+
+Submit, amend and cancel first lock the instrument's row (`SELECT ... FOR NO KEY UPDATE`). PostgreSQL holds that lock until the transaction commits or rolls back, so the next request for the instrument always sees the previous one's result. Because the lock is in the database, it also works across several application instances.
+
+- Orders for the same instrument run one at a time; different instruments run in parallel.
+- Amend and cancel load the order only after taking the lock, so they never act on a stale copy.
+- Identical submissions name the same symbol, so the same lock makes the first one create the order and the rest replay it. Reusing a key on a different instrument is decided by the unique constraint.
+- A request waits at most 3 seconds for a database lock. `FOMS_DB_LOCK_TIMEOUT` changes this. It applies to every connection, including Flyway migrations.
+
+| Response | Meaning |
+|---|---|
+| `409 INVALID_STATE` | The request conflicts with current state, such as a reused client order ID or cancelling a filled order |
+| `409 CONCURRENT_MODIFICATION` | Another request changed the same resource first; reload it before trying again |
+| `503 BUSY` | The lock wait timed out and nothing was saved; send the same request again after `Retry-After` seconds |
 
 ## Matching and lifecycle
 
@@ -45,7 +62,7 @@ stateDiagram-v2
 
 For a buy, the lowest ask wins; for a sell, the highest bid wins. Equal prices use the earliest acceptance time. A crossing incoming order can execute against several resting orders. Example: a buy for 6 meets asks of 3 @ 99.00 then 5 @ 100.00, producing fills of 3 @ 99.00 and 3 @ 100.00. Quantity is integral and monetary values are `BigDecimal`; floating-point financial values are not used.
 
-An amendment resets the accepted timestamp, deliberately losing queue priority. It currently changes eligible orders but does not immediately re-run matching; clients should submit a replacement order when immediate execution is required.
+An amendment resets the accepted timestamp, deliberately losing queue priority. The amended order is matched immediately, so an amendment to a crossing price can execute at once.
 
 ## Run locally
 
@@ -79,20 +96,32 @@ curl -X POST http://localhost:8080/api/v1/orders \
 
 Additional read endpoints include `GET /api/v1/executions`, `GET /api/v1/orders/{orderId}/executions`, `GET /api/v1/orders/{orderId}/audit-events`, `GET /api/v1/order-books/{symbol}`, and `GET /api/v1/statistics/overview`.
 
-## Verification
+## Tests
 
-The current focused tests cover lifecycle validation and fills, price/time priority, non-crossing limits, self-trade behavior, and an MVC validation response. Run them with:
+The tests need JDK 21 and a running Docker, because the integration tests start a real PostgreSQL with Testcontainers. Without Docker the build fails; it does not skip them.
 
 ```bash
-./mvnw test
+./mvnw clean verify
 ```
 
-This workspace has JDK 25 rather than JDK 21. For its local run only, the Mockito web-slice test required `-DargLine=-Dnet.bytebuddy.experimental=true`, because the bundled Byte Buddy version does not yet officially recognize JDK 25. This is not expected on the supported JDK 21.
+Maven still succeeds if a test is disabled, so CI also runs this check, which fails if any test was skipped or an integration test class did not run:
+
+```bash
+scripts/check-tests-ran.py
+```
+
+| Tests | What they cover |
+|---|---|
+| Unit | Order lifecycle, price/time priority, self-trade prevention, order-book aggregation, API validation |
+| `ConcurrencyIntegrationTest` | Crossing orders, competing takers, duplicate submissions, amend and cancel racing a fill, lock timeout, connection-pool bursts |
+| `MultipleInstancesIntegrationTest` | Crossing orders sent to two application instances sharing one database |
+| `OrderMatchingIntegrationTest`, `ReadApiIntegrationTest` | Persisted partial fills, read endpoints, order-book views |
+
+GitHub Actions runs all of them on every push.
 
 ## Limitations and next work
 
-- Single process only; locks do not coordinate multiple instances.
 - No user authentication or authorization; `clientId` is a simulation field, not a security identity.
 - No real-market connectivity, high availability, risk controls, trading calendar, settlement, or regulatory controls.
-- The in-process aggregated order-book read model is rebuilt from PostgreSQL at startup and refreshed only after committed order changes. Matching still queries persisted active orders; cross-instance coordination is not provided.
-- Testcontainers integration coverage is included but depends on a Docker environment visible to the Testcontainers Java client. Concurrency tests, execution/order-book/statistics APIs, and measured benchmarks remain future work. No performance claims are made.
+- Matching and order-book reads load every active order for the instrument, and orders for one instrument are processed one at a time. Neither has been benchmarked, so no performance claims are made.
+- Resubmitting an order after it was amended returns `409`, because the replay check compares against the amended quantity and price.

@@ -1,0 +1,31 @@
+name: CI
+
+# Every push, on every branch: one run per commit, with no pull request needed.
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Ubuntu runners include Docker, which Testcontainers needs for the integration tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build and test
+        run: ./mvnw -B -ntp clean verify
+      - name: Fail if any test was skipped
+        run: scripts/check-tests-ran.py
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-reports
+          path: target/surefire-reports
+          if-no-files-found: ignore
