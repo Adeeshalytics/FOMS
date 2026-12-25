@@ -12,6 +12,11 @@ import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
     Optional<Order> findByClientIdAndClientOrderId(String clientId, String clientOrderId);
+
+    /** Reads only the ID, so no Order enters the persistence context before the instrument is locked. */
+    @Query("select o.instrument.id from Order o where o.id = :orderId")
+    Optional<UUID> findInstrumentIdByOrderId(@Param("orderId") UUID orderId);
+
     @Query("select o from Order o join fetch o.instrument where o.instrument.id = :instrumentId and o.status in :statuses")
     List<Order> findActiveByInstrumentId(@Param("instrumentId") UUID instrumentId, @Param("statuses") Collection<OrderStatus> statuses);
     @Query("select o from Order o join fetch o.instrument where o.status in :statuses")
