@@ -2,6 +2,7 @@ package com.adeeshalytics.foms.integration;
 
 import com.adeeshalytics.foms.domain.*;
 import com.adeeshalytics.foms.service.*;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -26,6 +27,7 @@ class ConcurrencyIntegrationTest extends PostgresIntegrationTest {
     @Autowired private TransactionTemplate transaction;
     @Autowired private InstrumentService instruments;
     @Autowired private OrderService orders;
+    @Autowired private EntityManager entities;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
     @AfterEach void stopPool() { pool.shutdownNow(); }
@@ -130,6 +132,64 @@ class ConcurrencyIntegrationTest extends PostgresIntegrationTest {
         assertThat(amend.getStatusCode().value()).isEqualTo(409);
         assertThat(amend.getBody().get("message")).isEqualTo("only accepted orders can be amended");
         assertThat(orderStatuses(symbol)).containsExactly("FILLED", "FILLED");
+    }
+
+    @Test
+    void sameKeyOnTwoInstrumentsGivesTheLoserAConflict() throws Exception {
+        // Different instruments mean different row locks, so only the unique constraint can decide this race.
+        String first = newInstrument(), second = newInstrument();
+        var loser = whileUncommitted(
+                () -> orders.submit(new SubmitOrderCommand("reuser", second, first, OrderSide.BUY, OrderType.LIMIT, 10, new BigDecimal("100"))),
+                () -> submit("reuser", second, "BUY", 10, "100"));
+
+        assertConflict(loser, "INVALID_STATE", "client order ID was previously used with different details");
+        assertThat(orderStatuses(second)).isEmpty();
+    }
+
+    @Test
+    void duplicateInstrumentGivesTheLoserAConflict() throws Exception {
+        String symbol = "DUP-" + System.nanoTime();
+        var loser = whileUncommitted(
+                () -> { instruments.create(symbol, symbol, AssetType.EQUITY, "USD", new BigDecimal("0.01")); entities.flush(); },
+                () -> exchange(HttpMethod.POST, "/api/v1/instruments", instrumentBody(symbol, "second")));
+
+        assertConflict(loser, "INVALID_STATE", "instrument symbol already exists");
+    }
+
+    @Test
+    void lostInstrumentUpdateIsAConflict() throws Exception {
+        String symbol = newInstrument();
+        var loser = whileUncommitted(
+                () -> { instruments.update(symbol, "first", AssetType.EQUITY, "USD", true, new BigDecimal("0.01")); entities.flush(); },
+                () -> exchange(HttpMethod.PUT, "/api/v1/instruments/" + symbol, instrumentBody(symbol, "second")));
+
+        assertConflict(loser, "CONCURRENT_MODIFICATION", "the resource was changed by another request; reload it and try again");
+        assertThat(instruments.findBySymbol(symbol).getName()).isEqualTo("first");
+    }
+
+    @Test
+    void waitingTooLongForAnInstrumentIsRetryable() {
+        String symbol = newInstrument();
+        var response = transaction.execute(status -> {
+            submitDirectly("holder", symbol, OrderSide.BUY);
+            var waiter = pool.submit(() -> submit("waiter", symbol, "BUY", 10, "100"));
+            try { return waiter.get(10, TimeUnit.SECONDS); }
+            catch (Exception exception) { throw new AssertionError("no answer while the instrument stayed locked", exception); }
+        });
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+        assertThat(response.getBody().get("code")).isEqualTo("BUSY");
+        assertThat(orderStatuses(symbol)).containsExactly("ACCEPTED");
+    }
+
+    private static void assertConflict(ResponseEntity<Map<String, Object>> response, String code, String message) {
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(response.getBody()).containsEntry("code", code).containsEntry("message", message);
+    }
+
+    private static Map<String, Object> instrumentBody(String symbol, String name) {
+        return Map.of("symbol", symbol, "name", name, "assetType", "EQUITY", "currency", "USD", "tickSize", 0.01);
     }
 
     /** Starts {@code second} once {@code first} has run but not committed, and commits when second is blocked or finished. */
