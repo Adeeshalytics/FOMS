@@ -5,6 +5,9 @@ spring:
     url: ${FOMS_DB_URL:jdbc:postgresql://localhost:5432/foms}
     username: ${FOMS_DB_USERNAME:foms}
     password: ${FOMS_DB_PASSWORD:foms}
+    hikari:
+      # Bounds how long a request can hold a connection while waiting for an instrument's row lock.
+      connection-init-sql: SET lock_timeout = '${FOMS_DB_LOCK_TIMEOUT:3s}'
   jpa:
     open-in-view: false
     hibernate:
