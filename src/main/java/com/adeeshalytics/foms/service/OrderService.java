@@ -1,6 +1,7 @@
 package com.adeeshalytics.foms.service;
 
 import com.adeeshalytics.foms.domain.*;
+import com.adeeshalytics.foms.outbox.Outbox;
 import com.adeeshalytics.foms.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,11 +18,12 @@ public class OrderService {
     private final OrderRepository orders;
     private final ExecutionRepository executions;
     private final AuditEventRepository auditEvents;
+    private final Outbox outbox;
     private final PriceTimeMatcher matcher = new PriceTimeMatcher();
 
     public OrderService(InstrumentRepository instruments, OrderRepository orders, ExecutionRepository executions,
-                        AuditEventRepository auditEvents) {
-        this.instruments = instruments; this.orders = orders; this.executions = executions; this.auditEvents = auditEvents;
+                        AuditEventRepository auditEvents, Outbox outbox) {
+        this.instruments = instruments; this.orders = orders; this.executions = executions; this.auditEvents = auditEvents; this.outbox = outbox;
     }
 
     /**
@@ -91,7 +93,7 @@ public class OrderService {
         passive.applyFill(match.quantity(), match.executionPrice());
         Order buy = incoming.getSide() == OrderSide.BUY ? incoming : passive;
         Order sell = incoming.getSide() == OrderSide.SELL ? incoming : passive;
-        executions.save(new Execution(buy, sell, match.quantity(), match.executionPrice(), Instant.now()));
+        outbox.add(executions.save(new Execution(buy, sell, match.quantity(), match.executionPrice(), Instant.now())));
         auditEvents.save(new AuditEvent(incoming, incoming.getStatus() == OrderStatus.FILLED ? "FILLED" : "PARTIALLY_FILLED", "{}"));
         auditEvents.save(new AuditEvent(passive, passive.getStatus() == OrderStatus.FILLED ? "FILLED" : "PARTIALLY_FILLED", "{}"));
     }
