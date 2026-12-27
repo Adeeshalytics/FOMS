@@ -12,6 +12,18 @@ This runs the whole system on AWS for a short demo. **It costs about $0.14 an ho
 
 These are us-east-1 list prices from December 2026, before tax. Logs, traffic and image storage add a little.
 
+## Result
+
+Deployed on 27 December 2026 in us-east-1, tested, and destroyed the same day. Creating the 52 resources took about 10 minutes. `infra/check.sh` then traded through the load balancer and compared both databases from inside the network:
+
+![All 55 executions settled once, 220 ledger entries as expected, outbox empty](screenshots/check.png)
+
+![Both services running on ECS Fargate](screenshots/ecs.png)
+
+![Both PostgreSQL databases available on RDS](screenshots/rds.png)
+
+The [API page](screenshots/api.png) was served through the load balancer. This was a functional test: load and failures were tested [locally](../failure-tests/README.md), not on AWS.
+
 ## Deploy
 
 You need Terraform 1.11 or newer, the AWS CLI signed in to your account, Docker, and `curl`. Terraform shows its plan and asks before it changes anything.

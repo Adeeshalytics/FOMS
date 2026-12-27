@@ -72,7 +72,7 @@ After fixing the cause, send dead letters again with `scripts/replay-dead-letter
 
 ## AWS
 
-[infra](infra/README.md) contains Terraform for a short demo on ECS Fargate and RDS, with a budget alert. It costs about $3.50 a day until it is destroyed.
+[infra](infra/README.md) contains Terraform for a short demo on ECS Fargate and RDS, with a budget alert. It costs about $3.50 a day until it is destroyed. It was deployed, tested and destroyed on 27 December 2026; the [result](infra/README.md#result) shows both databases matching.
 
 ## Matching and lifecycle
 
