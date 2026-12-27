@@ -66,6 +66,7 @@ jobs:
             terraform -chdir=infra/$part validate
           done
           terraform -chdir=infra/system test
+          git diff --exit-code # init must not change the lock files, because push-images.sh needs a clean commit
       - name: Build both images for ARM, as infra/push-images.sh does
         run: |
           docker buildx build --platform linux/arm64 -t foms-arm .
