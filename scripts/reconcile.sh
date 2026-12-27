@@ -4,8 +4,9 @@
 # Usage: scripts/reconcile.sh [seconds to wait, default 60]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-foms() { docker compose exec -T postgres psql -qAtU foms -d foms -c "$1"; }
-settlement() { docker compose exec -T settlement-postgres psql -qAtU settlement -d settlement -c "$1"; }
+# infra/ sets these two variables to reach the databases on AWS.
+foms() { ${FOMS_PSQL:-docker compose exec -T postgres psql -U foms -d foms} -qAtc "$1"; }
+settlement() { ${SETTLEMENT_PSQL:-docker compose exec -T settlement-postgres psql -U settlement -d settlement} -qAtc "$1"; }
 
 deadline=$((SECONDS + ${1:-60}))
 executions=$(foms "select count(*) from executions")

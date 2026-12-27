@@ -1,4 +1,5 @@
-FROM maven:3.9.9-eclipse-temurin-21 AS build
+# The jar runs on any processor, so it is always built on the native one, also for an ARM image.
+FROM --platform=$BUILDPLATFORM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY pom.xml .
 RUN mvn -q -DskipTests dependency:go-offline
